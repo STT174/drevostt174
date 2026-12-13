@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+<title>Генеалогическое древо</title>
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #f4efe6;
+    color: #3b2a1a;
+    overflow: hidden; /* прокрутка внутри вьюпорта */
+  }
+
+  /* ===== ВЕРХНЯЯ ПАНЕЛЬ (как у сайта) ===== */
+  #header {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: linear-gradient(180deg, #fffaf2 0%, #f8f0e3 100%);
+    border-bottom: 1px solid #e0d2bd;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    box-shadow: 0 2px 8px rgba(90,58,26,0.08);
+  }
+  #header .logo {
+    font-size: 20px;
+    margin-right: 4px;
+  }
+  #header h1 {
+    margin: 0;
+    font-size: 17px;
+    color: #5a3a1a;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #header .spacer { flex: 1; }
+
+  /* Кнопки в шапке */
+  .hbtn {
+    cursor: pointer;
+    border: 1px solid #7b4a1e;
+    background: #f3e3cc;
+    color: #4a2c0f;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    transition: background .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .hbtn:hover { background: #e6cfa8; }
+  .hbtn.danger { border-color: #a33b1e; color: #7a2a12; background: #f6dcd2; }
+  .hbtn.danger:hover { background: #efc7b7; }
+
+  /* ===== МАСШТАБ ===== */
+  #zoom-box {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: #fffaf2;
+    border: 1px solid #c4a67e;
+    border-radius: 8px;
+    padding: 2px 4px;
+  }
+  #zoom-box button {
+    cursor: pointer;
+    width: 28px; height: 28px;
+    border: none;
+    background: transparent;
+    color: #4a2c0f;
+    font-size: 18px;
+    line-height: 1;
+    border-radius: 6px;
+  }
+  #zoom-box button:hover { background: #f3e3cc; }
+  #zoom-label {
+    font-size: 12px;
+    color: #6a4a2a;
+    min-width: 42px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ===== ВЬЮПОРТ ДРЕВА ===== */
+  #viewport {
+    position: fixed;
+    top: 56px; left: 0; right: 0; bottom: 0;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 1px 1px, rgba(123,74,30,0.08) 1px, transparent 0) 0 0 / 24px 24px,
+      #f4efe6;
+    cursor: grab;
+    touch-action: none; /* для жестов пинча/пана */
+  }
+  #viewport.dragging { cursor: grabbing; }
+
+  /* Сцена — сюда трансформируется всё дерево */
+  #stage {
+    position: absolute;
+    top: 0; left: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  /* SVG со связями */
+  svg#lines {
+    position: absolute;
+    top: 0; left: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+  #lines path {
+    fill: none;
+    stroke: #7b4a1e;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* ===== ЯЧЕЙКА ===== */
+  .node {
+    position: absolute;
+    width: 190px;
+    background: #fffaf2;
+    border: 2px solid #7b4a1e;
+    border-radius: 10px;
+    padding: 10px 10px 8px;
+    box-shadow: 0 3px 8px rgba(90,58,26,0.18);
+    font-size: 13px;
+    transition: box-shadow .15s;
+  }
+  .node:hover { box-shadow: 0 5px 14px rgba(90,58,26,0.3); }
+
+  .node .photo-wrap {
+    width: 100%;
+    height: 120px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f0e4d4;
+    border: 1px dashed #c4a67e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 8px;
+    position: relative;
+    cursor: pointer;
+  }
+  .node .photo-wrap img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .node .photo-wrap .photo-placeholder {
+    width: 100%; height: 100%;
+    display: flex; align-items: flex-end; justify-content: center;
+    user-select: none; overflow: hidden;
+  }
+  .node .photo-wrap .photo-placeholder svg {
+    width: 100%; height: 100%; display: block; opacity: 0.55;
+  }
+  .node .photo-wrap .photo-remove {
+    position: absolute;
+    top: 4px; right: 4px;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(90,58,26,0.85);
+    color: #fff;
+    font-size: 14px; line-height: 1;
+    cursor: pointer;
+    display: none;
+    align-items: center; justify-content: center;
+    padding: 0;
+  }
+  .node .photo-wrap:hover .photo-remove.has-photo { display: flex; }
+
+  .node .name {
+    font-weight: 700; font-size: 15px; color: #4a2c0f;
+    margin-bottom: 3px; word-wrap: break-word;
+  }
+  .node .role { color: #7a5a35; font-style: italic; margin-bottom: 2px; }
+  .node .years { color: #9a7a55; font-size: 12px; margin-bottom: 8px; }
+  .node .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .node button {
+    cursor: pointer;
+    border: 1px solid #7b4a1e;
+    background: #f3e3cc;
+    color: #4a2c0f;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    transition: background .15s;
+  }
+  .node button:hover { background: #e6cfa8; }
+  .node button.plus { font-weight: 700; font-size: 14px; padding: 2px 10px; }
+
+  /* ===== ПОДСКАЗКА ===== */
+  #hint {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    background: rgba(90,58,26,0.88);
+    color: #fffaf2;
+    font-size: 12px;
+    padding: 7px 14px;
+    border-radius: 20px;
+    z-index: 90;
+    pointer-events: none;
+    opacity: 0.95;
+    max-width: 92vw;
+    text-align: center;
+    transition: opacity .4s;
+  }
+  #hint.hide { opacity: 0; }
+
+  #status {
+    position: fixed;
+    top: 64px;
+    right: 14px;
+    background: rgba(90,58,26,0.9);
+    color: #fffaf2;
+    font-size: 12px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    z-index: 95;
+    opacity: 0;
+    transition: opacity .25s;
+    pointer-events: none;
+  }
+  #status.show { opacity: 1; }
+
+  /* ===== МОДАЛЬНОЕ ОКНО ===== */
+  #modal-bg {
+    position: fixed; inset: 0;
+    background: rgba(40,25,10,0.45);
+    display: none; align-items: center; justify-content: center;
+    z-index: 200;
+    padding: 16px;
+  }
+  #modal-bg.show { display: flex; }
+  #modal {
+    background: #fffaf2;
+    border: 2px solid #7b4a1e;
+    border-radius: 12px;
+    padding: 22px 24px;
+    width: 340px;
+    max-width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 10px 30px rgba(40,25,10,0.4);
+  }
+  #modal h2 { margin: 0 0 14px; font-size: 18px; color: #5a3a1a; }
+  #modal label { display: block; font-size: 13px; color: #6a4a2a; margin: 10px 0 3px; }
+  #modal input[type="text"] {
+    width: 100%; padding: 7px 9px;
+    border: 1px solid #c4a67e; border-radius: 6px;
+    background: #fff; font-size: 14px; color: #3b2a1a; outline: none;
+  }
+  #modal input[type="text"]:focus { border-color: #7b4a1e; }
+
+  .modal-photo-row { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+  .modal-photo-preview {
+    width: 70px; height: 70px;
+    border-radius: 8px; border: 1px dashed #c4a67e;
+    background: #f0e4d4; overflow: hidden;
+    display: flex; align-items: flex-end; justify-content: center;
+    flex-shrink: 0;
+  }
+  .modal-photo-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .modal-photo-preview svg { width: 100%; height: 100%; display: block; opacity: 0.55; }
+  .modal-photo-btns { display: flex; flex-direction: column; gap: 6px; }
+  .modal-photo-btns button {
+    cursor: pointer; border: 1px solid #7b4a1e; background: #f3e3cc;
+    color: #4a2c0f; border-radius: 6px; padding: 5px 10px; font-size: 12px;
+    transition: background .15s;
+  }
+  .modal-photo-btns button:hover { background: #e6cfa8; }
+
+  #modal .actions {
+    display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px;
+  }
+  #modal .actions button {
+    cursor: pointer; border-radius: 6px; padding: 7px 16px;
+    font-size: 14px; border: 1px solid #7b4a1e;
+  }
+  #modal .actions .save { background: #7b4a1e; color: #fffaf2; }
+  #modal .actions .save:hover { background: #5a3410; }
+  #modal .actions .cancel { background: #f3e3cc; color: #4a2c0f; }
+  #modal .actions .cancel:hover { background: #e6cfa8; }
+
+  /* ===== АДАПТАЦИЯ ПОД ТЕЛЕФОН ===== */
+  @media (max-width: 640px) {
+    #header { padding: 0 8px; gap: 6px; }
+    #header h1 { font-size: 14px; }
+    #header .logo { font-size: 17px; }
+    .hbtn { padding: 6px 9px; font-size: 12px; }
+    .hbtn .txt { display: none; } /* только иконки */
+    .hbtn .ico { font-size: 15px; }
+    #zoom-label { min-width: 36px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ШАПКА САЙТА -->
+<header id="header">
+  <span class="logo">🌳</span>
+  <h1>Генеалогическое древо</h1>
+  <span class="spacer"></span>
+
+  <!-- Масштаб -->
+  <div id="zoom-box">
+    <button id="zoom-out" title="Уменьшить">−</button>
+    <span id="zoom-label">100%</span>
+    <button id="zoom-in" title="Увеличить">+</button>
+  </div>
+
+  <button class="hbtn" id="btn-fit" title="Показать всё древо"><span class="ico">⛶</span><span class="txt"> Вписать</span></button>
+  <button class="hbtn" id="btn-save-now" title="Сохранить"><span class="ico">💾</span><span class="txt"> Сохранить</span></button>
+  <button class="hbtn" id="btn-export" title="Экспорт в JSON"><span class="ico">⬇️</span><span class="txt"> Экспорт</span></button>
+  <button class="hbtn" id="btn-import" title="Импорт JSON"><span class="ico">⬆️</span><span class="txt"> Импорт</span></button>
+  <button class="hbtn danger" id="btn-reset" title="Сбросить"><span class="ico">🗑️</span><span class="txt"> Сброс</span></button>
+</header>
+
+<!-- ВЬЮПОРТ С ДРЕВОМ -->
+<div id="viewport">
+  <div id="stage">
+    <svg id="lines"></svg>
+  </div>
+</div>
+
+<div id="status"></div>
+<div id="hint">Колёсико / пинч — масштаб · Перетаскивание — перемещение · «+» — родители · «Изменить» — данные</div>
+
+<input type="file" id="file-input" accept="image/*" style="display:none">
+<input type="file" id="import-input" accept="application/json,.json" style="display:none">
+
+<!-- МОДАЛКА -->
+<div id="modal-bg">
+  <div id="modal">
+    <h2>Изменить данные</h2>
+    <label>Фотография</label>
+    <div class="modal-photo-row">
+      <div class="modal-photo-preview" id="modal-photo-preview"></div>
+      <div class="modal-photo-btns">
+        <button type="button" id="btn-pick-photo">Выбрать фото</button>
+        <button type="button" id="btn-clear-photo">Удалить фото</button>
+      </div>
+    </div>
+    <label>Имя</label>
+    <input id="inp-name" type="text" placeholder="Например, Иван Иванов">
+    <label>Кем является</label>
+    <input id="inp-role" type="text" placeholder="Например, отец / мать / дед">
+    <label>Годы жизни</label>
+    <input id="inp-years" type="text" placeholder="Например, 1950–2020">
+    <div class="actions">
+      <button class="cancel" id="btn-cancel">Отмена</button>
+      <button class="save" id="btn-save">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= КОНСТАНТЫ ================= */
+const STORAGE_KEY = 'family-tree-data-v1';
+const VIEW_KEY = 'family-tree-view-v1';
+const SILHOUETTE_SVG = `
+<svg viewBox="0 0 64 64" preserveAspectRatio="xMidYMax meet"
+     xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <circle cx="32" cy="18" r="13" fill="#b08d62"/>
+  <path d="M4 64 C4 44 16 35 32 35 C48 35 60 44 60 64 Z" fill="#b08d62"/>
+</svg>`;
+
+const NODE_W = 190;
+const NODE_H_BASE = 110;
+const PHOTO_H = 120;
+const GAP_X  = 40;
+const GAP_Y  = 130;
+
+/* ================= МОДЕЛЬ ================= */
+let nextId = 1;
+let root = null;
+let nodes = new Map();
+
+function makeNode(name, role, years, id) {
+  return {
+    id: id != null ? id : nextId++,
+    name: name || 'Без имени',
+    role: role || '',
+    years: years || '',
+    photo: null,
+    x: null, y: null,
+    parents: []
+  };
+}
+function createNewTree() {
+  nextId = 1;
+  root = makeNode('Я', 'пробанд', '');
+  nodes = new Map();
+  nodes.set(root.id, root);
+}
+
+/* ================= СЕРИАЛИЗАЦИЯ ================= */
+function serialize() {
+  return {
+    version: 1,
+    nextId,
+    rootId: root ? root.id : null,
+    nodes: [...nodes.values()].map(n => ({
+      id: n.id, name: n.name, role: n.role, years: n.years,
+      photo: n.photo, parents: n.parents.slice()
+    }))
+  };
+}
+function deserialize(data) {
+  if (!data || !Array.isArray(data.nodes) || data.nodes.length === 0)
+    throw new Error('Некорректный формат данных');
+  const map = new Map();
+  for (const raw of data.nodes) {
+    const n = {
+      id: raw.id, name: raw.name || 'Без имени', role: raw.role || '',
+      years: raw.years || '', photo: raw.photo || null,
+      x: null, y: null,
+      parents: Array.isArray(raw.parents) ? raw.parents.slice() : []
+    };
+    map.set(n.id, n);
+  }
+  let rootNode = data.rootId != null ? map.get(data.rootId) : null;
+  if (!rootNode) {
+    for (const n of map.values()) {
+      if (n.parents.length === 0) { rootNode = n; break; }
+    }
+    if (!rootNode) rootNode = map.values().next().value;
+  }
+  nodes = map;
+  root = rootNode;
+  nextId = Math.max(data.nextId || 0, ...[...map.keys()].map(k => k + 1), 1);
+}
+function saveToStorage(silent) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(serialize()));
+    if (!silent) showStatus('Сохранено ✓');
+    return true;
+  } catch (e) {
+    console.error(e);
+    if (!silent) showStatus('Ошибка сохранения');
+    return false;
+  }
+}
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    deserialize(JSON.parse(raw));
+    return true;
+  } catch (e) { console.error(e); return false; }
+}
+
+/* ================= СТАТУС И ПОДСКАЗКА ================= */
+let statusTimer = null;
+function showStatus(text) {
+  const el = document.getElementById('status');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => el.classList.remove('show'), 1600);
+}
+let hintTimer = setTimeout(() => document.getElementById('hint').classList.add('hide'), 6000);
+function hideHint() {
+  document.getElementById('hint').classList.add('hide');
+  clearTimeout(hintTimer);
+}
+
+/* ================= DOM ================= */
+const stage = document.getElementById('stage');
+const viewport = document.getElementById('viewport');
+const svg = document.getElementById('lines');
+const fileInput = document.getElementById('file-input');
+const importInput = document.getElementById('import-input');
+
+/* ================= МАСШТАБ/ПАН ================= */
+// Храним трансформацию: масштаб и сдвиг
+let view = { scale: 1, tx: 0, ty: 0 };
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 3;
+
+function applyView() {
+  stage.style.transform =
+    `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`;
+  document.getElementById('zoom-label').textContent =
+    Math.round(view.scale * 100) + '%';
+}
+function saveView() {
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch (e) {}
+}
+function loadView() {
+  try {
+    const raw = localStorage.getItem(VIEW_KEY);
+    if (!raw) return false;
+    const v = JSON.parse(raw);
+    if (v && typeof v.scale === 'number') {
+      view = {
+        scale: Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale)),
+        tx: v.tx || 0, ty: v.ty || 0
+      };
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+// Центрировать/вписать всё древо
+function fitToView() {
+  if (!nodes.size) return;
+  // Вычислим bounding box дерева в координатах сцены
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes.values()) {
+    const h = NODE_H_BASE + PHOTO_H;
+    minX = Math.min(minX, n.x - NODE_W / 2);
+    maxX = Math.max(maxX, n.x + NODE_W / 2);
+    minY = Math.min(minY, n.y);
+    maxY = Math.max(maxY, n.y + h);
+  }
+  const pad = 40;
+  const bw = maxX - minX + pad * 2;
+  const bh = maxY - minY + pad * 2;
+  const vw = viewport.clientWidth;
+  const vh = viewport.clientHeight;
+  const scale = Math.min(vw / bw, vh / bh, 1.5);
+  const s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+  // сдвиг так, чтобы центр дерева оказался в центре вьюпорта
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  view.scale = s;
+  view.tx = vw / 2 - cx * s;
+  view.ty = vh / 2 - cy * s;
+  applyView();
+  saveView();
+}
+
+// Зум вокруг точки экрана (clientX, clientY)
+function zoomAt(clientX, clientY, factor) {
+  const rect = viewport.getBoundingClientRect();
+  const px = clientX - rect.left;
+  const py = clientY - rect.top;
+  // Точка в координатах сцены под курсором до зума
+  const sx = (px - view.tx) / view.scale;
+  const sy = (py - view.ty) / view.scale;
+  let newScale = view.scale * factor;
+  newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
+  // Новый сдвиг, чтобы точка осталась под курсором
+  view.tx = px - sx * newScale;
+  view.ty = py - sy * newScale;
+  view.scale = newScale;
+  applyView();
+  saveView();
+}
+
+// Кнопки масштаба
+document.getElementById('zoom-in').addEventListener('click', () => {
+  const r = viewport.getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.2);
+});
+document.getElementById('zoom-out').addEventListener('click', () => {
+  const r = viewport.getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.2);
+});
+document.getElementById('btn-fit').addEventListener('click', fitToView);
+
+// Колесо мыши — зум
+viewport.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  zoomAt(e.clientX, e.clientY, factor);
+}, { passive: false });
+
+// Перетаскивание мышью
+let isDragging = false;
+let dragStart = null;
+viewport.addEventListener('mousedown', (e) => {
+  if (e.target.closest('.node')) return; // клики по ячейке не перехватываем
+  if (e.target.closest('#modal-bg')) return;
+  isDragging = true;
+  viewport.classList.add('dragging');
+  dragStart = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+  e.preventDefault();
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  view.tx = dragStart.tx + (e.clientX - dragStart.x);
+  view.ty = dragStart.ty + (e.clientY - dragStart.y);
+  applyView();
+});
+window.addEventListener('mouseup', () => {
+  if (isDragging) { isDragging = false; viewport.classList.remove('dragging'); saveView(); }
+});
+
+// Жесты на телефоне: пинч + панорамирование
+let pointers = new Map();
+let gestureStart = null;
+
+viewport.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.node')) return;
+  viewport.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    gestureStart = {
+      mode: 'pan',
+      x: e.clientX, y: e.clientY,
+      tx: view.tx, ty: view.ty
+    };
+  } else if (pointers.size === 2) {
+    const pts = [...pointers.values()];
+    gestureStart = {
+      mode: 'pinch',
+      dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+      cx: (pts[0].x + pts[1].x) / 2,
+      cy: (pts[0].y + pts[1].y) / 2,
+      scale: view.scale,
+      tx: view.tx, ty: view.ty
+    };
+  }
+});
+
+viewport.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (!gestureStart) return;
+
+  if (gestureStart.mode === 'pan' && pointers.size === 1) {
+    view.tx = gestureStart.tx + (e.clientX - gestureStart.x);
+    view.ty = gestureStart.ty + (e.clientY - gestureStart.y);
+    applyView();
+  } else if (gestureStart.mode === 'pinch' && pointers.size === 2) {
+    const pts = [...pointers.values()];
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const cx = (pts[0].x + pts[1].x) / 2;
+    const cy = (pts[0].y + pts[1].y) / 2;
+    const factor = dist / gestureStart.dist;
+    let newScale = gestureStart.scale * factor;
+    newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
+
+    // Точка под центром жеста остаётся на месте
+    const rect = viewport.getBoundingClientRect();
+    const px = gestureStart.cx - rect.left;
+    const py = gestureStart.cy - rect.top;
+    const sx = (px - gestureStart.tx) / gestureStart.scale;
+    const sy = (py - gestureStart.ty) / gestureStart.scale;
+    view.scale = newScale;
+    view.tx = (cx - rect.left) - sx * newScale;
+    view.ty = (cy - rect.top) - sy * newScale;
+    applyView();
+  }
+});
+
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) {
+    if (pointers.size === 1) {
+      // остался один палец — переходим в режим панорамирования
+      const p = [...pointers.values()][0];
+      gestureStart = {
+        mode: 'pan',
+        x: p.x, y: p.y,
+        tx: view.tx, ty: view.ty
+      };
+    } else {
+      gestureStart = null;
+      saveView();
+    }
+  }
+}
+viewport.addEventListener('pointerup', endPointer);
+viewport.addEventListener('pointercancel', endPointer);
+viewport.addEventListener('pointerleave', endPointer);
+
+/* ================= РЕНДЕР ================= */
+function render() {
+  // Удаляем старые .node, оставляем только svg
+  stage.querySelectorAll('.node').forEach(el => el.remove());
+
+  for (const node of nodes.values()) {
+    const el = document.createElement('div');
+    el.className = 'node';
+    el.dataset.id = node.id;
+
+    const photoHtml = node.photo
+      ? `<img src="${node.photo}" alt="фото">
+         <button class="photo-remove has-photo" title="Удалить фото">×</button>`
+      : `<div class="photo-placeholder">${SILHOUETTE_SVG}</div>`;
+
+    el.innerHTML = `
+      <div class="photo-wrap ${node.photo ? 'has-photo' : ''}">${photoHtml}</div>
+      <div class="name">${escapeHtml(node.name)}</div>
+      ${node.role  ? `<div class="role">${escapeHtml(node.role)}</div>` : ''}
+      ${node.years ? `<div class="years">${escapeHtml(node.years)}</div>` : ''}
+      <div class="btns">
+        <button class="plus" title="Добавить родителей">+</button>
+        <button class="edit">Изменить</button>
+      </div>
+    `;
+
+    el.querySelector('.photo-wrap').addEventListener('click', (e) => {
+      if (e.target.classList.contains('photo-remove')) return;
+      pickPhotoFor(node.id);
+    });
+    const rm = el.querySelector('.photo-remove');
+    if (rm) rm.addEventListener('click', (e) => {
+      e.stopPropagation();
+      node.photo = null;
+      render();
+      saveToStorage(true);
+    });
+    el.querySelector('.plus').addEventListener('click', () => addParents(node.id));
+    el.querySelector('.edit').addEventListener('click', () => openEdit(node.id));
+    stage.appendChild(el);
+  }
+
+  layout();
+  positionNodes();
+  drawLines();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+/* ================= ФОТО ================= */
+let pendingPhotoNodeId = null;
+function pickPhotoFor(id) {
+  hideHint();
+  pendingPhotoNodeId = id;
+  fileInput.value = '';
+  fileInput.click();
+}
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  readImage(file, (dataUrl) => {
+    if (!dataUrl) return;
+    if (pendingPhotoNodeId != null) {
+      const node = nodes.get(pendingPhotoNodeId);
+      if (node) {
+        node.photo = dataUrl;
+        pendingPhotoNodeId = null;
+        render(); saveToStorage(true);
+      }
+    } else if (editingId != null) {
+      modalTempPhoto = dataUrl;
+      updateModalPhotoPreview();
+    }
+  });
+});
+function readImage(file, cb) {
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxSide = 400;
+      let { width, height } = img;
+      if (width > maxSide || height > maxSide) {
+        const k = maxSide / Math.max(width, height);
+        width = Math.round(width * k);
+        height = Math.round(height * k);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+      cb(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => cb(null);
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+/* ================= РОДИТЕЛИ ================= */
+function addParents(id) {
+  hideHint();
+  const node = nodes.get(id);
+  if (!node) return;
+  if (node.parents.length >= 2) {
+    alert('У этой ячейки уже есть два родителя.');
+    return;
+  }
+  const toAdd = 2 - node.parents.length;
+  for (let i = 0; i < toAdd; i++) {
+    const idx = node.parents.length;
+    const p = makeNode(idx === 0 ? 'Родитель 1' : 'Родитель 2', 'отец/мать', '');
+    nodes.set(p.id, p);
+    node.parents.push(p.id);
+  }
+  render(); saveToStorage(true);
+}
+
+/* ================= РЕДАКТИРОВАНИЕ ================= */
+let editingId = null;
+let modalTempPhoto = null;
+const modalBg = document.getElementById('modal-bg');
+const inpName = document.getElementById('inp-name');
+const inpRole = document.getElementById('inp-role');
+const inpYears = document.getElementById('inp-years');
+const modalPhotoPreview = document.getElementById('modal-photo-preview');
+
+function openEdit(id) {
+  hideHint();
+  const node = nodes.get(id);
+  if (!node) return;
+  editingId = id;
+  modalTempPhoto = node.photo || null;
+  inpName.value = node.name === 'Без имени' ? '' : node.name;
+  inpRole.value = node.role;
+  inpYears.value = node.years;
+  updateModalPhotoPreview();
+  modalBg.classList.add('show');
+  setTimeout(() => inpName.focus(), 50);
+}
+function updateModalPhotoPreview() {
+  modalPhotoPreview.innerHTML = modalTempPhoto
+    ? `<img src="${modalTempPhoto}" alt="фото">`
+    : SILHOUETTE_SVG;
+}
+document.getElementById('btn-pick-photo').addEventListener('click', () => {
+  pendingPhotoNodeId = null;
+  fileInput.value = '';
+  fileInput.click();
+});
+document.getElementById('btn-clear-photo').addEventListener('click', () => {
+  modalTempPhoto = null;
+  updateModalPhotoPreview();
+});
+document.getElementById('btn-cancel').addEventListener('click', () => {
+  modalBg.classList.remove('show');
+  editingId = null; modalTempPhoto = null;
+});
+document.getElementById('btn-save').addEventListener('click', () => {
+  if (editingId == null) return;
+  const node = nodes.get(editingId);
+  node.name = inpName.value.trim() || 'Без имени';
+  node.role = inpRole.value.trim();
+  node.years = inpYears.value.trim();
+  node.photo = modalTempPhoto;
+  modalBg.classList.remove('show');
+  editingId = null; modalTempPhoto = null;
+  render(); saveToStorage(true);
+});
+modalBg.addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btn-save').click();
+  if (e.key === 'Escape') document.getElementById('btn-cancel').click();
+});
+
+/* ================= LAYOUT ================= */
+function layout() {
+  for (const n of nodes.values()) { n.x = null; n.y = null; }
+
+  const depth = new Map();
+  const queue = [root.id];
+  depth.set(root.id, 0);
+  while (queue.length) {
+    const id = queue.shift();
+    const n = nodes.get(id);
+    for (const pid of n.parents) {
+      if (!depth.has(pid)) {
+        depth.set(pid, depth.get(id) + 1);
+        queue.push(pid);
+      }
+    }
+  }
+
+  const subtreeW = new Map();
+  function calcWidth(id) {
+    if (subtreeW.has(id)) return subtreeW.get(id);
+    const n = nodes.get(id);
+    let w;
+    if (n.parents.length === 0) w = 1;
+    else if (n.parents.length === 1) w = calcWidth(n.parents[0]);
+    else w = calcWidth(n.parents[0]) + calcWidth(n.parents[1]);
+    subtreeW.set(id, w);
+    return w;
+  }
+  calcWidth(root.id);
+
+  const slotX = new Map();
+  function place(id, leftSlot) {
+    const n = nodes.get(id);
+    const w = subtreeW.get(id);
+    if (n.parents.length === 0) {
+      slotX.set(id, leftSlot + w / 2);
+    } else if (n.parents.length === 1) {
+      place(n.parents[0], leftSlot);
+      slotX.set(id, slotX.get(n.parents[0]));
+    } else {
+      const w1 = subtreeW.get(n.parents[0]);
+      place(n.parents[0], leftSlot);
+      place(n.parents[1], leftSlot + w1);
+      slotX.set(id, (slotX.get(n.parents[0]) + slotX.get(n.parents[1])) / 2);
+    }
+  }
+  place(root.id, 0);
+
+  const maxDepth = Math.max(...depth.values());
+  const colWidth = NODE_W + GAP_X;
+
+  let maxSlot = 0;
+  for (const v of slotX.values()) maxSlot = Math.max(maxSlot, v);
+  const totalWidth = (maxSlot + 1) * colWidth;
+
+  // Смещение: минимальный левый край = 40, чтобы не упираться в 0
+  const offsetX = 40 + NODE_W / 2;
+  const stepY = NODE_H_BASE + PHOTO_H + GAP_Y;
+
+  for (const n of nodes.values()) {
+    const d = depth.get(n.id) || 0;
+    n._depth = d;
+    n.x = offsetX + (slotX.get(n.id) - 0.5) * colWidth;
+    n.y = 40 + (maxDepth - d) * stepY;
+  }
+}
+
+function positionNodes() {
+  for (const node of nodes.values()) {
+    const el = stage.querySelector(`.node[data-id="${node.id}"]`);
+    if (!el) continue;
+    el.style.left = (node.x - NODE_W / 2) + 'px';
+    el.style.top = node.y + 'px';
+  }
+}
+
+function drawLines() {
+  svg.innerHTML = '';
+  let maxY = 0, maxX = 0;
+  for (const n of nodes.values()) {
+    maxY = Math.max(maxY, n.y + NODE_H_BASE + PHOTO_H + 60);
+    maxX = Math.max(maxX, n.x + NODE_W / 2 + 60);
+  }
+  svg.style.width = maxX + 'px';
+  svg.style.height = maxY + 'px';
+
+  const paths = [];
+  for (const node of nodes.values()) {
+    for (const pid of node.parents) {
+      const parent = nodes.get(pid);
+      if (!parent) continue;
+      const x1 = node.x, y1 = node.y;
+      const x2 = parent.x, y2 = parent.y + NODE_H_BASE + PHOTO_H;
+      const midY = (y1 + y2) / 2;
+      paths.push(`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
+    }
+  }
+  svg.innerHTML = paths.map(d => `<path d="${d}"/>`).join('');
+}
+
+/* ================= ПАНЕЛЬ ================= */
+document.getElementById('btn-save-now').addEventListener('click', () => {
+  if (saveToStorage(false)) showStatus('Сохранено ✓');
+});
+document.getElementById('btn-export').addEventListener('click', () => {
+  const data = serialize();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  a.href = url;
+  a.download = `family-tree-${stamp}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showStatus('Файл сохранён');
+});
+document.getElementById('btn-import').addEventListener('click', () => {
+  importInput.value = '';
+  importInput.click();
+});
+importInput.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      deserialize(JSON.parse(ev.target.result));
+      render();
+      fitToView();
+      saveToStorage(true);
+      showStatus('Импорт выполнен ✓');
+    } catch (err) {
+      alert('Не удалось прочитать файл: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  if (!confirm('Удалить всё древо и начать заново?')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  createNewTree();
+  render();
+  fitToView();
+  saveToStorage(true);
+  showStatus('Древо сброшено');
+});
+
+/* ================= АВТОСОХРАНЕНИЕ ================= */
+window.addEventListener('beforeunload', () => { saveToStorage(true); saveView(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { saveToStorage(true); saveView(); }
+});
+
+/* ================= СТАРТ ================= */
+window.addEventListener('load', () => {
+  if (!loadFromStorage()) createNewTree();
+  render();
+
+  // Пытаемся восстановить трансформацию, иначе вписываем
+  if (!loadView()) {
+    fitToView();
+  } else {
+    applyView();
+    // На случай, если окно изменилось — проверим, что древо видно
+    setTimeout(() => {
+      if (!nodes.size) return;
+    }, 0);
+  }
+
+  showStatus('Загружено ✓');
+});
+
+/* Пересчёт layout при ресайзе и сохранение вида */
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    layout();
+    positionNodes();
+    drawLines();
+    // не сбрасываем зум, но сохраняем
+    saveView();
+  }, 150);
+});
+</script>
+
+</body>
+</html>
